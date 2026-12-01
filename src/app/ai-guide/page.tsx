@@ -7,12 +7,16 @@ import { supabase, waitForStudentId } from "@/lib/supabase";
 import Navigation from "@/components/Navigation";
 import { CERTIFICATIONS, CAREER_PATHS, DEPTS } from "@/app/roadmap/data";
 import CompetencyCompass from "@/components/CompetencyCompass";
-import { CORE_COMPETENCIES, CORE_MAX, toSixAxes } from "@/lib/competencies";
+import { CORE_COMPETENCIES, CORE_MAX, toSixAxes, weakestCompetencyIds } from "@/lib/competencies";
 
 type CoreComp = { id: number; name: string; color_code: string };
 type MajorComp = { id: number; name: string; department_id: number };
 type MyCourse = { courses: { name: string; core_competency_tags: number[]; major_competency_tags: number[] } | null };
-type MyExtra = { status: string; extracurricular: { name: string; core_competency_tags: number[]; major_competency_tags: number[] } | null };
+type MyExtra = { extracurricular_id: number; status: string; extracurricular: { name: string; core_competency_tags: number[]; major_competency_tags: number[] } | null };
+type Program = {
+  id: number; name: string; organizer: string | null; delivery_type: string;
+  target_audience: string; registration_open: boolean; core_competency_tags: number[] | null;
+};
 
 const DEPT_KEY_MAP: Record<number, string> = {
   1: "theology", 2: "christianEdu", 3: "counseling", 4: "socialWelfare", 5: "multiCulture",
@@ -68,6 +72,7 @@ export default function CareerGuidePage() {
   const [myCourses, setMyCourses] = useState<MyCourse[]>([]);
   const [myExtras, setMyExtras] = useState<MyExtra[]>([]);
   const [majorDiagScores, setMajorDiagScores] = useState<Record<string, number> | null>(null);
+  const [programs, setPrograms] = useState<Program[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -79,17 +84,26 @@ export default function CareerGuidePage() {
         return;
       }
 
-      const [studentRes, coreRes, majorRes, coreCompRes, majorCompRes, courseRes, extraRes, learningRes, callingRes, majorDiagRes] = await Promise.all([
-        supabase.from("students").select("name, department_id").eq("student_id", sid.trim()).maybeSingle(),
+      const [studentRes, coreRes, majorRes, coreCompRes, majorCompRes, courseRes, extraRes, learningRes, callingRes, majorDiagRes, programRes] = await Promise.all([
+        supabase.from("students").select("name, department_id, student_type, role").eq("student_id", sid.trim()).maybeSingle(),
         supabase.from("diagnosis_results").select("scores, total_score").eq("student_id", sid.trim()).eq("diagnosis_type", "core").order("created_at", { ascending: false }).limit(1).maybeSingle(),
         supabase.from("departments").select("*"),
         supabase.from("core_competencies").select("*").order("id"),
         supabase.from("major_competencies").select("*").order("id"),
         supabase.from("student_courses").select("courses(name, core_competency_tags, major_competency_tags)").eq("student_id", sid.trim()),
-        supabase.from("student_extracurricular").select("status, extracurricular(name, core_competency_tags, major_competency_tags)").eq("student_id", sid.trim()),
+        supabase.from("student_extracurricular").select("extracurricular_id, status, extracurricular(name, core_competency_tags, major_competency_tags)").eq("student_id", sid.trim()),
         supabase.from("diagnosis_results").select("total_score").eq("student_id", sid.trim()).eq("diagnosis_type", "learning").order("created_at", { ascending: false }).limit(1).maybeSingle(),
         supabase.from("diagnosis_results").select("total_score").eq("student_id", sid.trim()).eq("diagnosis_type", "calling").order("created_at", { ascending: false }).limit(1).maybeSingle(),
         supabase.from("assessment_sessions").select("competency_scores").eq("student_id", sid.trim()).not("completed_at", "is", null).order("completed_at", { ascending: false }).limit(1).maybeSingle(),
+        /**
+         * 추천용 비교과 프로그램. 활성 프로그램이 36개뿐이라 통째로 받아 화면에서 고른다.
+         * 신청 가능한 것을 먼저 보여 주도록 정렬해 둔다 — 신청 가능은 8개뿐이다.
+         */
+        supabase.from("extracurricular")
+          .select("id, name, organizer, delivery_type, target_audience, registration_open, core_competency_tags")
+          .eq("is_active", true)
+          .order("registration_open", { ascending: false })
+          .order("id", { ascending: false }),
       ]);
 
       setUserName(studentRes.data?.name ?? "");
@@ -104,6 +118,17 @@ export default function CareerGuidePage() {
       setMyCourses((courseRes.data ?? []) as unknown as MyCourse[]);
       setMyExtras((extraRes.data ?? []) as unknown as MyExtra[]);
       setMajorDiagScores(majorDiagRes.data?.competency_scores as Record<string, number> | null);
+
+      /**
+       * 수강 대상이 아닌 프로그램은 추천하지 않는다. /extracurricular 목록과 같은 규칙이다.
+       * (교수 대상 프로그램이 학생 목록에 섞여 실제로 신청까지 들어간 일이 있었다)
+       */
+      const myType = (studentRes.data?.student_type ?? "domestic").trim();
+      const audiences = (studentRes.data?.role ?? "").trim().toLowerCase() === "professor"
+        ? ["all", "professor"]
+        : ["all", "student", myType];
+      setPrograms(((programRes.data ?? []) as Program[]).filter((p) => audiences.includes(p.target_audience)));
+
       setLoading(false);
     })();
   }, []);
@@ -187,20 +212,43 @@ export default function CareerGuidePage() {
     return recs;
   }, [learningScore, callingScore]);
 
-  /** 추천이 비었을 때 왜 비었는지 알려 준다. 빈 칸만 남기면 고장으로 보인다. */
-  const noRecommendationNote = useMemo(() => {
-    const pending = [
-      learningScore === null ? "학습역량진단" : null,
-      callingScore === null ? "소명진단" : null,
-    ].filter(Boolean) as string[];
-    if (pending.length === 2) {
-      return "학습역량진단과 소명진단을 완료하면 점수에 맞는 센터를 추천합니다.";
-    }
-    if (pending.length === 1) {
-      return `${pending[0]}을 완료하면 더 정확하게 추천할 수 있습니다. 지금까지의 점수는 기준 아래가 아닙니다.`;
-    }
-    return "학습역량과 소명진단 모두 기준 이상입니다. 지금은 따로 추천할 센터가 없습니다.";
-  }, [learningScore, callingScore]);
+  /** 아직 응시하지 않은 진단. 하나라도 있으면 진단을 먼저 권한다. */
+  const pendingDiagnoses = useMemo(() => [
+    // coreScores 는 결과가 없을 때 undefined 가 된다 (data?.scores). === null 로는 안 걸린다.
+    // 반대로 점수는 0 점일 수 있으므로 숫자는 falsy 가 아니라 === null 로 봐야 한다.
+    !coreScores ? { label: "핵심역량진단", href: "/diagnosis/core" } : null,
+    learningScore === null ? { label: "학습역량진단", href: "/diagnosis/learning" } : null,
+    callingScore === null ? { label: "소명진단", href: "/diagnosis/calling" } : null,
+  ].filter(Boolean) as { label: string; href: string }[], [coreScores, learningScore, callingScore]);
+
+  /**
+   * 약한 핵심역량을 채우는 비교과 프로그램.
+   *
+   * 점수가 높아도 보여 준다 — 센터 추천이 없을 때 화면이 비지 않게, 그리고 더 올릴
+   * 여지를 알려 주기 위해서다. 프로그램은 core_competency_tags 로 역량과 이어진다.
+   *
+   * 태그가 붙은 활성 프로그램이 24개뿐이고 영성역량(1)에는 한 개도 없다.
+   * 그래서 역량별로 묶어 두고, 비어 있으면 비었다고 적는다 — 조용히 빠지면
+   * 그 역량에는 할 일이 없는 것처럼 보인다.
+   */
+  const programsForWeakest = useMemo(() => {
+    const weakIds = weakestCompetencyIds(coreScores, 2);
+    if (weakIds.length === 0) return [];
+    const mine = new Set(myExtras.map((e) => e.extracurricular_id));
+    const axes = toSixAxes(coreScores) ?? [];
+    return weakIds.map((id) => {
+      const axis = axes.find((a) => a.id === id);
+      return {
+        id,
+        name: axis?.name ?? CORE_COMPETENCIES.find((c) => c.id === id)?.name ?? `역량 ${id}`,
+        score: axis?.score ?? 0,
+        // 이미 신청·이수한 것은 빼고, 신청 가능한 것이 앞에 오도록 받아 둔 순서를 지킨다
+        items: programs
+          .filter((p) => (p.core_competency_tags ?? []).includes(id) && !mine.has(p.id))
+          .slice(0, 3),
+      };
+    });
+  }, [coreScores, programs, myExtras]);
 
   if (loading) {
     return <div className="flex min-h-screen items-center justify-center bg-ys-paper"><p className="text-ys-ink-soft">분석 중...</p></div>;
@@ -221,14 +269,31 @@ export default function CareerGuidePage() {
           </div>
         </div>
 
-        {/* 진단 미완료 안내 */}
-        {!coreScores && (
+        {/*
+          진단 미완료 안내 — 세 진단 중 안 한 것을 모두 짚어 준다.
+          진단이 없으면 추천할 근거가 없으므로 이 안내가 가장 먼저 와야 한다.
+        */}
+        {pendingDiagnoses.length > 0 && (
           <div className="mb-8 rounded-2xl border border-ys-gold/30 bg-ys-gold/10 p-6">
-            <h2 className="text-base font-semibold text-ys-ink">역량진단을 먼저 완료해주세요</h2>
-            <p className="mt-1 text-sm text-[#8A6212]">핵심역량진단 결과가 있어야 맞춤 진로가이드를 제공할 수 있습니다.</p>
-            <Link href="/diagnosis/core" className="mt-3 inline-flex items-center gap-1 rounded-full bg-ys-gold px-4 py-2 text-sm font-medium text-ys-navy hover:bg-ys-light">
-              핵심역량진단 하러가기 <ArrowRight className="h-4 w-4" />
-            </Link>
+            <h2 className="text-base font-semibold text-ys-ink">
+              {pendingDiagnoses.length === 3 ? "역량진단을 먼저 완료해주세요" : "남은 역량진단이 있습니다"}
+            </h2>
+            <p className="mt-1 text-sm text-[#8A6212]">
+              {pendingDiagnoses.length === 3
+                ? "진단 결과가 있어야 점수에 맞는 센터와 비교과 프로그램을 추천할 수 있습니다. 핵심역량진단부터 시작해보세요."
+                : `${pendingDiagnoses.map((d) => d.label).join(" · ")}을 완료하면 추천이 더 정확해집니다.`}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {pendingDiagnoses.map((d) => (
+                <Link
+                  key={d.href}
+                  href={d.href}
+                  className="inline-flex items-center gap-1 rounded-full bg-ys-gold px-4 py-2 text-sm font-medium text-ys-navy hover:bg-ys-light"
+                >
+                  {d.label} 하러가기 <ArrowRight className="h-4 w-4" />
+                </Link>
+              ))}
+            </div>
           </div>
         )}
 
@@ -547,31 +612,79 @@ export default function CareerGuidePage() {
           </div>
         )}
 
-        {/* 센터 연계 추천 */}
-        <div className="mb-8">
-          <h2 className="mb-4 text-base font-semibold text-ys-ink">맞춤 센터 추천</h2>
-          <div className="space-y-3">
-            {recommendedCenters.map((rec) => {
-              const center = CENTERS.find((c) => c.name === rec.name)!;
-              return (
-                <div key={rec.name} className={`rounded-xl border p-4 ${center.color}`}>
-                  <div className="flex items-start justify-between">
-                    <div>
+        {/* 센터 연계 추천 — 기준 아래인 역량이 있을 때만. 강력 추천으로 표시한다 */}
+        {recommendedCenters.length > 0 && (
+          <div className="mb-8">
+            <h2 className="mb-1 text-base font-semibold text-ys-ink">강력 추천 센터</h2>
+            <p className="mb-4 text-xs text-ys-ink-soft">기준 점수 아래인 역량이 있습니다. 해당 센터 상담을 먼저 받아보세요.</p>
+            <div className="space-y-3">
+              {recommendedCenters.map((rec) => {
+                const center = CENTERS.find((c) => c.name === rec.name)!;
+                return (
+                  <div key={rec.name} className={`rounded-xl border-2 p-4 ${center.color}`}>
+                    <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-sm font-semibold">{center.name}</h3>
-                      <p className="mt-0.5 text-xs opacity-80">{center.desc}</p>
-                      <p className="mt-2 text-xs font-medium">추천 이유: {rec.reason}</p>
+                      <span className="rounded-full bg-ys-navy px-2 py-0.5 text-[10px] font-semibold text-ys-gold">강력 추천</span>
                     </div>
+                    <p className="mt-0.5 text-xs opacity-80">{center.desc}</p>
+                    <p className="mt-2 text-xs font-medium">추천 이유: {rec.reason}</p>
+                    <Link href="/reservation" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold underline">
+                      상담 예약하기 <ArrowRight className="h-3 w-3" />
+                    </Link>
                   </div>
-                </div>
-              );
-            })}
-            {recommendedCenters.length === 0 && (
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-sm text-ys-ink-soft">{noRecommendationNote}</p>
-              </div>
-            )}
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/*
+          약한 역량을 채우는 비교과 프로그램 — 점수가 높아도 보여 준다.
+          센터 추천이 없을 때 여기가 유일한 다음 걸음이 된다.
+        */}
+        {programsForWeakest.length > 0 && (
+          <div className="mb-8">
+            <h2 className="mb-1 text-base font-semibold text-ys-ink">보완 역량에 맞는 비교과 프로그램</h2>
+            <p className="mb-4 text-xs text-ys-ink-soft">
+              {recommendedCenters.length > 0
+                ? "상담과 함께 참여하면 역량 점수를 올리는 데 도움이 됩니다."
+                : "역량 점수가 기준 이상입니다. 가장 낮은 역량을 더 올릴 수 있는 프로그램입니다."}
+            </p>
+            <div className="space-y-4">
+              {programsForWeakest.map((group) => (
+                <div key={group.id} className="rounded-xl border border-slate-200 bg-white p-4">
+                  <p className="text-sm font-semibold text-ys-ink">
+                    {group.name}
+                    <span className="ml-1.5 text-xs font-normal text-ys-ink-soft">{group.score}점 / {CORE_MAX}점</span>
+                  </p>
+                  {group.items.length === 0 ? (
+                    <p className="mt-2 text-xs text-ys-ink-soft">
+                      이 역량에 연결된 비교과 프로그램이 아직 없습니다. 센터 상담을 이용해보세요.
+                    </p>
+                  ) : (
+                    <ul className="mt-2 space-y-2">
+                      {group.items.map((p) => (
+                        <li key={p.id} className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-medium text-ys-ink">{p.name}</span>
+                          {p.organizer && <span className="text-ys-ink-soft">{p.organizer}</span>}
+                          <span className="rounded-full bg-ys-paper px-2 py-0.5 text-[10px] text-ys-ink-soft">
+                            {p.delivery_type === "video" ? "온라인" : "대면"}
+                          </span>
+                          {p.registration_open
+                            ? <span className="rounded-full bg-ys-blue/10 px-2 py-0.5 text-[10px] font-medium text-ys-blue">신청 가능</span>
+                            : <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-ys-ink-soft">신청 마감</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <Link href="/extracurricular" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-ys-blue hover:underline">
+                    비교과 프로그램 보기 <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* 전체 센터 안내 */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

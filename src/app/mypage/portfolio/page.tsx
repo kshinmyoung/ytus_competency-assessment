@@ -141,7 +141,9 @@ export default function PortfolioPage() {
         const pct = Math.round((done / cert.required.length) * 100);
         if (pct >= 100) lines.push(`${cert.name} 필수 과목을 모두 이수했습니다. 자격증 취득을 신청하세요!`);
         else if (pct >= 50) lines.push(`${cert.name} 이수율 ${pct}%입니다. 남은 과목을 계획적으로 수강하세요.`);
-        else lines.push(`${cert.name} 이수율 ${pct}%입니다. 취창업진로지원센터에서 이수 계획 상담을 받아보세요.`);
+        // 센터를 고정으로 적지 않는다. 어느 센터를 권할지는 역량 점수가 정하고,
+        // 그 판단은 진로가이드(/ai-guide)가 한다.
+        else lines.push(`${cert.name} 이수율 ${pct}%입니다. 남은 필수 과목이 많아 수강 계획을 먼저 세우는 것이 좋습니다.`);
       });
     }
     if (mileage > 0) lines.push(`마일리지 ${mileage}점을 획득했습니다.`);
