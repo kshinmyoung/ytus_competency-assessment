@@ -6,11 +6,14 @@ import { useState, type FormEvent } from "react";
 
 import CompassRose from "@/components/CompassRose";
 import YGlyph from "@/components/YGlyph";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { useT } from "@/components/LocaleProvider";
 import { supabase } from "@/lib/supabase";
 
 export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const t = useT();
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -22,7 +25,7 @@ export default function LoginPage() {
     const password = String(formData.get("password") ?? "");
 
     if (!studentId || !password) {
-      setErrorMessage("학번과 비밀번호를 모두 입력해 주세요.");
+      setErrorMessage(t("login.errorEmpty"));
       setIsSubmitting(false);
       return;
     }
@@ -38,7 +41,7 @@ export default function LoginPage() {
       });
 
       if (authError) {
-        setErrorMessage("학번 또는 비밀번호가 올바르지 않습니다.");
+        setErrorMessage(t("login.errorInvalid"));
         return;
       }
 
@@ -86,7 +89,7 @@ export default function LoginPage() {
       }
     } catch (err) {
       console.error("로그인 처리 중 예외:", err);
-      setErrorMessage("로그인 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
+      setErrorMessage(t("login.errorGeneric"));
     } finally {
       setIsSubmitting(false);
     }
@@ -107,13 +110,21 @@ export default function LoginPage() {
         <CompassRose className="h-auto w-full" glow={false} star={false} />
       </div>
 
+      {/*
+        언어 선택기는 로그인 화면에 반드시 있어야 한다. 한국어를 못 읽는 학생이
+        로그인을 해야 자기 언어 설정에 닿는다면 순서가 거꾸로다.
+      */}
+      <div className="relative z-10 flex justify-center">
+        <LanguageSwitcher tone="dark" />
+      </div>
+
       <div className="relative z-10 flex flex-1 items-center justify-center">
         <div className="ys-rise w-full max-w-sm">
           <div className="flex flex-col items-center">
-            <Link href="/" aria-label="홈으로">
+            <Link href="/" aria-label={t("login.toHome")}>
               <Image
                 src="/logo.png"
-                alt="영남신학대학교"
+                alt="YOUNG SHINY"
                 width={212}
                 height={40}
                 className="h-7 w-auto brightness-0 invert"
@@ -131,13 +142,13 @@ export default function LoginPage() {
                 <YGlyph className="h-[1.06em] w-[0.9em] shrink-0 text-ys-gold" />
               </span>
             </p>
-            <p className="mt-2.5 text-[13px] text-ys-mist">영남신학대학교 역량관리시스템</p>
+            <p className="mt-2.5 text-[13px] text-ys-mist">{t("login.subtitle")}</p>
           </div>
 
           <form onSubmit={handleLogin} className="mt-10 flex flex-col gap-5">
             <div className="flex flex-col gap-2">
               <label htmlFor="studentId" className="text-[13px] font-medium text-ys-mist">
-                학번
+                {t("login.studentId")}
               </label>
               <input
                 id="studentId"
@@ -145,14 +156,14 @@ export default function LoginPage() {
                 type="text"
                 required
                 autoComplete="username"
-                placeholder="예: 22406004"
+                placeholder={t("login.studentIdPlaceholder")}
                 className={fieldClass}
               />
             </div>
 
             <div className="flex flex-col gap-2">
               <label htmlFor="password" className="text-[13px] font-medium text-ys-mist">
-                비밀번호
+                {t("login.password")}
               </label>
               <input
                 id="password"
@@ -178,24 +189,24 @@ export default function LoginPage() {
               disabled={isSubmitting}
               className="mt-1 rounded-full bg-ys-gold px-4 py-3.5 text-[15px] font-semibold text-ys-navy transition hover:bg-ys-light disabled:cursor-not-allowed disabled:opacity-55"
             >
-              {isSubmitting ? "로그인 중..." : "로그인"}
+              {isSubmitting ? t("login.submitting") : t("login.submit")}
             </button>
           </form>
 
           <div className="mt-7 flex items-center justify-center gap-5 text-[12.5px]">
             <Link href="/password-reset" className="text-ys-mist transition hover:text-ys-gold">
-              비밀번호 변경
+              {t("login.changePassword")}
             </Link>
             <span className="h-3 w-px bg-ys-navy-line" aria-hidden="true" />
             <Link href="/" className="text-ys-mist transition hover:text-ys-gold">
-              홈으로
+              {t("login.toHome")}
             </Link>
           </div>
         </div>
       </div>
 
       <p className="relative z-10 mt-10 text-center text-[11.5px] leading-relaxed text-ys-mist/50">
-        주의 말씀은 내 발에 등이요 내 길에 빛이니이다
+        {t("login.verse")}
         <span className="font-data ml-2 text-[10px] tracking-wide text-ys-mist/35">
           PSALM 119:105
         </span>

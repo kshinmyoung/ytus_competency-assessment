@@ -20,26 +20,30 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getCurrentStudentId, supabase } from "@/lib/supabase";
+import { useT } from "@/components/LocaleProvider";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 
+// 메뉴 이름은 사전 키로 둔다. 화면에서 t() 로 꺼낸다.
 const studentNav = [
-  { label: "홈", href: "/", icon: Home },
-  { label: "역량진단", href: "/diagnosis", icon: Gauge },
-  { label: "교과목", href: "/courses", icon: BookOpen },
-  { label: "교과목 로드맵", href: "/roadmap", icon: Map },
-  { label: "비교과", href: "/extracurricular", icon: Trophy },
-  { label: "AI진로가이드", href: "/ai-guide", icon: Signpost },
-  { label: "예약/신청", href: "/reservation", icon: Calendar },
-  { label: "설문조사", href: "/survey", icon: MessageSquareText },
-  { label: "마이페이지", href: "/mypage", icon: User },
+  { key: "nav.home", href: "/", icon: Home },
+  { key: "nav.diagnosis", href: "/diagnosis", icon: Gauge },
+  { key: "nav.courses", href: "/courses", icon: BookOpen },
+  { key: "nav.roadmap", href: "/roadmap", icon: Map },
+  { key: "nav.extracurricular", href: "/extracurricular", icon: Trophy },
+  { key: "nav.aiGuide", href: "/ai-guide", icon: Signpost },
+  { key: "nav.reservation", href: "/reservation", icon: Calendar },
+  { key: "nav.survey", href: "/survey", icon: MessageSquareText },
+  { key: "nav.mypage", href: "/mypage", icon: User },
 ];
 
 const adminNav = [
-  { label: "관리자", href: "/admin", icon: LayoutDashboard },
+  { key: "nav.admin", href: "/admin", icon: LayoutDashboard },
 ];
 
 export default function Navigation() {
   const router = useRouter();
   const pathname = usePathname();
+  const t = useT();
   const [isAdmin, setIsAdmin] = useState(false);
   const [userName, setUserName] = useState("");
   const [isOpen, setIsOpen] = useState(false);
@@ -115,16 +119,19 @@ export default function Navigation() {
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                {item.label}
+                {t(item.key)}
               </Link>
             );
           })}
         </div>
 
         <div className="flex items-center gap-3">
+          <div className="hidden sm:block">
+            <LanguageSwitcher />
+          </div>
           {userName && (
             <span className="hidden whitespace-nowrap text-[13px] text-ys-ink-soft sm:block">
-              {userName}님
+              {userName}{t("nav.nameSuffix")}
             </span>
           )}
           <button
@@ -133,7 +140,7 @@ export default function Navigation() {
             className="hidden items-center gap-1.5 whitespace-nowrap rounded-full bg-ys-navy px-4 py-2 text-[13px] font-medium text-white transition hover:bg-ys-navy-soft xl:flex"
           >
             <LogOut className="h-4 w-4" />
-            로그아웃
+            {t("nav.logout")}
           </button>
           {/* Mobile menu toggle */}
           <button
@@ -167,17 +174,21 @@ export default function Navigation() {
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                {item.label}
+                {t(item.key)}
               </Link>
             );
           })}
+          {/* 좁은 화면에서는 상단에 선택기를 둘 자리가 없어 메뉴 안에 넣는다 */}
+          <div className="mt-3 sm:hidden">
+            <LanguageSwitcher />
+          </div>
           <button
             type="button"
             onClick={handleLogout}
             className="mt-2 flex w-full items-center gap-2 rounded-lg bg-ys-navy px-3 py-2.5 text-sm font-medium text-white hover:bg-ys-navy-soft"
           >
             <LogOut className="h-4 w-4" />
-            로그아웃
+            {t("nav.logout")}
           </button>
         </div>
       )}

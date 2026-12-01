@@ -1,14 +1,19 @@
 /**
  * 본인 프로필 (서버 전용)
  * GET  /api/me/profile  — 내 정보 조회
- * PATCH /api/me/profile — 연락처·이메일 수정
+ * PATCH /api/me/profile — 연락처·이메일·표시 언어 수정
  *
  * student_id 는 항상 Bearer 토큰에서 가져온다. 요청 body 의 학번은 믿지 않는다.
+ *
+ * 표시 언어(preferred_locale)도 여기를 거친다. students 의 UPDATE 는 admin 만 할 수 있고,
+ * 학생에게 자기 행 UPDATE 를 열어 주면 안 된다 — RLS 는 컬럼을 가리지 못하고
+ * authenticated 에 role 컬럼 UPDATE 권한이 있어서, 학생이 스스로 admin 이 될 수 있다.
  * 학번·이름·학과·학년은 학사 자료라 본인이 못 고친다. 틀렸으면 학사팀을 거쳐야 한다.
  * 비밀번호는 Auth 에서 바꿔야 하므로 /api/auth/change-password 가 따로 맡는다.
  */
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { isLocale } from "@/lib/i18n/types";
 
 function getAdminClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -48,7 +53,7 @@ export async function GET(request: Request) {
     const admin = getAdminClient();
     const { data, error } = await admin
       .from("students")
-      .select("student_id, name, phone, email, grade_year, student_type, department_id, archived_at")
+      .select("student_id, name, phone, email, grade_year, student_type, department_id, preferred_locale, archived_at")
       .eq("student_id", studentId)
       .maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -68,6 +73,7 @@ export async function GET(request: Request) {
       gradeYear: data.grade_year,
       studentType: data.student_type,
       departmentName: dept?.name ?? null,
+      preferredLocale: data.preferred_locale,
     });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "알 수 없는 오류" }, { status: 500 });
@@ -114,6 +120,15 @@ export async function PATCH(request: Request) {
       }
     }
 
+    if ("preferredLocale" in body) {
+      // 지원하는 네 언어만 받는다. 모르는 값이 들어오면 화면이 한국어로 떨어질 뿐이지만,
+      // 그래도 저장은 거절한다 — 다음에 누가 이 값을 믿고 쓸 수 있다.
+      if (!isLocale(body.preferredLocale)) {
+        return NextResponse.json({ error: "지원하지 않는 언어입니다." }, { status: 400 });
+      }
+      patch.preferred_locale = body.preferredLocale;
+    }
+
     if (Object.keys(patch).length === 0) {
       return NextResponse.json({ error: "수정할 내용이 없습니다." }, { status: 400 });
     }
@@ -125,12 +140,14 @@ export async function PATCH(request: Request) {
       .update(patch)
       .eq("student_id", studentId)
       .is("archived_at", null)
-      .select("phone, email")
+      .select("phone, email, preferred_locale")
       .maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     if (!data) return NextResponse.json({ error: "계정 정보를 찾을 수 없습니다." }, { status: 404 });
 
-    return NextResponse.json({ success: true, phone: data.phone, email: data.email });
+    return NextResponse.json({
+      success: true, phone: data.phone, email: data.email, preferredLocale: data.preferred_locale,
+    });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "알 수 없는 오류" }, { status: 500 });
   }
