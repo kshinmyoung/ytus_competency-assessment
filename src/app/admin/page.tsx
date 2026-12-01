@@ -22,7 +22,7 @@ type Student = {
   email: string | null;
 };
 
-/** students.role 7개 값. 새 role 을 만들지 않는다. */
+/** students.role 8개 값. 여기 없는 role 을 새로 만들지 않는다. */
 const ROLE_LABELS: Record<string, string> = {
   student: "학생",
   professor: "교수",
@@ -31,6 +31,7 @@ const ROLE_LABELS: Record<string, string> = {
   career_center: "취창업진로지원센터",
   counseling_center: "학생생활상담센터",
   ctl: "교수학습지원센터",
+  international_center: "국제교류원",
 };
 
 const STUDENT_TYPE_LABELS: Record<string, string> = {
@@ -980,6 +981,7 @@ export default function AdminPage() {
                     <option value="ctl">교수학습지원센터</option>
                     <option value="career_center">취창업진로지원센터</option>
                     <option value="counseling_center">학생생활상담센터</option>
+                    <option value="international_center">국제교류원</option>
                     <option value="staff">직원</option>
                   </select>
                 </div>
@@ -1070,6 +1072,7 @@ export default function AdminPage() {
                     <option value="ctl">교수학습지원센터</option>
                     <option value="career_center">취창업진로지원센터</option>
                     <option value="counseling_center">학생생활상담센터</option>
+                    <option value="international_center">국제교류원</option>
                     <option value="staff">직원</option>
                   </select>
                 </div>

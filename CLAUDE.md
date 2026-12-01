@@ -6,7 +6,8 @@
 - 영상 프로그램은 `extracurricular` 테이블의 `delivery_type='video'` 레코드다. 별도 프로그램 테이블 금지.
 - 유학생용 테이블을 새로 만들지 않는다. `students.student_type` 으로 분기한다.
 - `student_extracurricular.status` 는 `신청` / `완료` 만 사용한다. `참여중` 을 도입하지 않는다.
-- `students.role` 은 기존 7개 값을 그대로 쓴다: student, professor, staff, admin, career_center, counseling_center, ctl. 새 role 을 만들지 않는다.
+- `students.role` 은 8개 값을 그대로 쓴다: student, professor, staff, admin, career_center, counseling_center, ctl, international_center. 새 role 을 만들지 않는다.
+  - `international_center`(국제교류원)는 유학생 업무 부서라 나중에 추가했다. 유학생은 세 학과에 내국인과 섞여 있어 학과로는 가를 수 없고 `student_type` 으로 가른다.
 
 ### 보안
 - `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_*` 는 Route Handler 안에서만 사용한다. `NEXT_PUBLIC_` 접두사 금지.
@@ -14,6 +15,7 @@
 - `video_progress` / `video_watch_batches` / `extracurricular_completions` 에 브라우저에서 직접 접근 금지. `/api/lms/*` 경유.
 - 센터 role(career_center, counseling_center, ctl)은 역량진단 결과와 학생 개인정보에 접근할 수 없다.
   - 예외: `ctl` 은 역량진단 도구를 운영하는 부서라 진단 문항과 문항별 응답(`/admin/assessment`, `/admin/assessment/results`)까지 본다. 연락처는 내려보내지 않는다. 취창업·상담센터는 그대로 막는다.
+- `international_center` 는 유학생 현황(`/admin/international`) 한 화면만 본다. 연락처는 내려보내지 않고, 역량진단은 응시 여부만 준다 — 점수와 답변은 주지 않는다. 자료는 `/api/admin/international` 가 service role 로 합쳐 준다. RLS 정책을 넓히지 않았으니 브라우저에서 직접 읽으려 하면 조용히 0건이 내려온다.
 - `assessment_responses` 의 RLS 는 '본인 또는 admin' 이다. admin 이 아닌 역할에게 보여 줄 때는 브라우저에서 직접 읽지 말고 `/api/admin/assessment/responses` 를 쓴다. 직접 읽으면 오류 없이 0건이 내려온다.
 - `students` 는 본인 행과 교직원 역할만 읽는다(`students_read_own` / `students_read_staff`). 학생 계정으로는 자기 행 하나만 보인다. 역할 조건은 `public.app_role()` 로 쓴다 — 정책 안에서 `students` 를 다시 조회하면 재귀가 돈다.
 - `students` 의 컬럼 권한은 `authenticated` 에게 일부만 열려 있다. 권한 없는 컬럼을 `select` 나 **조건**에 쓰면 질의 전체가 403 이 된다(`password` 등). 새 컬럼을 화면에서 쓰려면 `grant select (컬럼)` 을 함께 넣는다.

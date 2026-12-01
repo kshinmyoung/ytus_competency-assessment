@@ -74,6 +74,8 @@ export default function LoginPage() {
           window.location.href = "/admin";
         } else if (["ctl", "career_center", "counseling_center"].includes(userRole)) {
           window.location.href = "/admin/reservations";
+        } else if (userRole === "international_center") {
+          window.location.href = "/admin/international";
         } else if (["department_head", "professor"].includes(userRole)) {
           window.location.href = "/professor";
         } else if (userRole === "staff") {

@@ -10,6 +10,7 @@ import {
   FileBarChart,
   FileText,
   Film,
+  Globe,
   LayoutDashboard,
   LogOut,
   Send,
@@ -38,6 +39,7 @@ const ADMIN_TABS = [
   { label: "상담기록", href: "/admin/counseling", icon: FileText },
   { label: "설문조사", href: "/admin/survey", icon: MessageSquareText },
   { label: "학생 문의", href: "/admin/inquiries", icon: MessageCircleQuestion },
+  { label: "유학생 현황", href: "/admin/international", icon: Globe },
   { label: "마일리지", href: "/staff", icon: Coins },
   { label: "통합 등록", href: "/admin/import", icon: Upload },
 ];
@@ -62,6 +64,14 @@ const CTL_TABS = [
   { label: "진단 문항", href: "/admin/assessment", icon: Gauge },
   { label: "응답 데이터", href: "/admin/assessment/results", icon: FileBarChart },
   ...CENTER_TABS.slice(3),
+];
+
+/**
+ * 국제교류원은 유학생 업무 부서다. 유학생 현황 한 화면만 본다.
+ * 유학생은 세 학과에 내국인과 섞여 있어 학과 단위로는 가를 수 없다 — student_type 으로 가른다.
+ */
+const INTL_TABS = [
+  { label: "유학생 현황", href: "/admin/international", icon: Globe },
 ];
 
 // 직원은 영상 LMS 가 본업이다. 마일리지·설문조사만 곁들인다.
@@ -98,6 +108,12 @@ const CTL_SCOPE = {
   allows: (pathname: string) => CTL_TABS.some((t) => isUnder(pathname, t.href)),
 };
 
+// 국제교류원은 유학생 현황 밖으로 나가지 않는다
+const INTL_SCOPE = {
+  fallback: "/admin/international",
+  allows: (pathname: string) => INTL_TABS.some((t) => isUnder(pathname, t.href)),
+};
+
 /** 역할별 /admin 접근 범위. 여기에 없는 역할은 기존대로 둔다. */
 const RESTRICTED_SCOPES: Record<string, { fallback: string; allows: (pathname: string) => boolean }> = {
   staff: {
@@ -109,12 +125,13 @@ const RESTRICTED_SCOPES: Record<string, { fallback: string; allows: (pathname: s
   ctl: CTL_SCOPE,
   career_center: CENTER_SCOPE,
   counseling_center: CENTER_SCOPE,
+  international_center: INTL_SCOPE,
 };
 
 /** 이 레이아웃을 쓸 수 있는 역할 */
 const ADMIN_AREA_ROLES = [
   "admin", "ctl", "career_center", "counseling_center",
-  "professor", "department_head", "staff",
+  "professor", "department_head", "staff", "international_center",
 ];
 
 /** 관리자가 아닌 역할을 /admin 에서 돌려보낼 곳. 관리 영역 밖의 역할은 홈으로. */
@@ -128,6 +145,7 @@ const ROLE_LABELS: Record<string, string> = {
   ctl: "교수학습지원센터",
   career_center: "취창업진로지원센터",
   counseling_center: "학생생활상담센터",
+  international_center: "국제교류원",
   staff: "직원",
 };
 
@@ -184,7 +202,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         ? PROFESSOR_TABS
         : userRole === "ctl"
           ? CTL_TABS
-          : CENTER_TABS;
+          : userRole === "international_center"
+            ? INTL_TABS
+            : CENTER_TABS;
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
