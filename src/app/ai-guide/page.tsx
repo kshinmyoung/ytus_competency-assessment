@@ -18,9 +18,27 @@ const DEPT_KEY_MAP: Record<number, string> = {
   1: "theology", 2: "christianEdu", 3: "counseling", 4: "socialWelfare", 5: "multiCulture",
 };
 
+/**
+ * 센터 추천 기준점 — 만점 대비 70%.
+ *
+ * 학습역량진단은 50점 만점(5영역 × 10), 소명진단은 100점 만점(5영역 × 20)이라
+ * 점수를 그대로 견줄 수 없다. 만점 비율로 잡아 두 진단의 엄격함을 맞춘다.
+ *
+ * 이 기준에서 응시자 중 학습 21/130명, 소명 21/132명, 둘 다 13/123명이 걸린다.
+ * 이전 기준(학습 30 · 소명 60 = 60%)에서는 학습 2명 · 소명 4명만 걸리고
+ * '둘 다' 는 한 명도 없었다. 두 분기가 사실상 죽어 있어서 자격증 분기와
+ * fallback 때문에 취창업이 늘 추천됐다 — 점수와 무관한 고정값이었다.
+ */
+const LEARNING_MAX = 50;
+const CALLING_MAX = 100;
+const CUTOFF_RATIO = 0.7;
+const LEARNING_CUTOFF = LEARNING_MAX * CUTOFF_RATIO;
+const CALLING_CUTOFF = CALLING_MAX * CUTOFF_RATIO;
+
+// 'when' 은 아래 추천 조건과 같은 기준점을 쓴다. 숫자를 따로 적어 두면 어긋난다.
 const CENTERS = [
-  { name: "취창업진로지원센터", desc: "진로상담, 취업역량 강화, 자격증 이수 상담", when: "진로 방향이 불확실하거나 자격증 취득 계획이 필요할 때", color: "bg-ys-blue/10 text-ys-blue border-ys-blue/30" },
-  { name: "교수학습지원센터", desc: "학습 코칭, 튜터링, 학습역량 향상 프로그램", when: "학습역량 점수가 낮거나 학습 방법 개선이 필요할 때", color: "bg-ys-gold/15 text-[#8A6212] border-ys-gold/30" },
+  { name: "취창업진로지원센터", desc: "진로상담, 취업역량 강화, 자격증 이수 상담", when: `소명진단이 ${CALLING_CUTOFF}점(${CALLING_MAX}점 만점) 아래일 때`, color: "bg-ys-blue/10 text-ys-blue border-ys-blue/30" },
+  { name: "교수학습지원센터", desc: "학습 코칭, 튜터링, 학습역량 향상 프로그램", when: `학습역량이 ${LEARNING_CUTOFF}점(${LEARNING_MAX}점 만점) 아래일 때`, color: "bg-ys-gold/15 text-[#8A6212] border-ys-gold/30" },
   { name: "학생생활상담센터", desc: "심리상담, 진로상담, 위기상담, 적응상담", when: "소명진단 점수가 낮거나 진로 고민이 깊을 때", color: "bg-ys-blue/10 text-ys-blue border-violet-200" },
 ];
 
@@ -139,23 +157,50 @@ export default function CareerGuidePage() {
   const myCareerPath = deptKey ? CAREER_PATHS[deptKey] : null;
   const myCourseName = useMemo(() => new Set(myCourses.map((mc) => mc.courses?.name).filter(Boolean) as string[]), [myCourses]);
 
-  // 센터 추천 로직
+  /**
+   * 센터 추천 — 역량 점수로만 판단한다.
+   *   학습역량이 기준 아래 → 교수학습지원센터
+   *   소명진단이 기준 아래 → 취창업진로지원센터 (+ 학생생활상담센터)
+   *   둘 다 기준 아래     → 위 둘을 모두
+   * 진단을 안 했거나 기준 이상이면 추천하지 않는다. 학과 자격증 여부는 더 보지 않는다.
+   */
   const recommendedCenters = useMemo(() => {
     const recs: { name: string; reason: string }[] = [];
-    if (callingScore !== null && callingScore < 60) {
-      recs.push({ name: "학생생활상담센터", reason: "소명진단 점수가 낮아 진로 탐색 상담을 추천합니다" });
+
+    if (learningScore !== null && learningScore < LEARNING_CUTOFF) {
+      recs.push({
+        name: "교수학습지원센터",
+        reason: `학습역량 ${learningScore}점 (${LEARNING_MAX}점 만점)으로 기준 ${LEARNING_CUTOFF}점 아래입니다. 학습 코칭과 튜터링을 추천합니다`,
+      });
     }
-    if (learningScore !== null && learningScore < 30) {
-      recs.push({ name: "교수학습지원센터", reason: "학습역량 향상을 위한 코칭 프로그램을 추천합니다" });
-    }
-    if (myCerts.length > 0) {
-      recs.push({ name: "취창업진로지원센터", reason: "자격증 취득 계획과 취업 전략 상담을 추천합니다" });
-    }
-    if (recs.length === 0) {
-      recs.push({ name: "취창업진로지원센터", reason: "졸업 후 진로 설계를 위한 상담을 추천합니다" });
+    if (callingScore !== null && callingScore < CALLING_CUTOFF) {
+      recs.push({
+        name: "취창업진로지원센터",
+        reason: `소명진단 ${callingScore}점 (${CALLING_MAX}점 만점)으로 기준 ${CALLING_CUTOFF}점 아래입니다. 진로 설계 상담을 추천합니다`,
+      });
+      // 소명이 낮을 때 상담센터를 함께 보여 주던 기존 동작은 그대로 둔다
+      recs.push({
+        name: "학생생활상담센터",
+        reason: "소명진단 점수가 낮아 진로 탐색 상담을 함께 추천합니다",
+      });
     }
     return recs;
-  }, [callingScore, learningScore, myCerts]);
+  }, [learningScore, callingScore]);
+
+  /** 추천이 비었을 때 왜 비었는지 알려 준다. 빈 칸만 남기면 고장으로 보인다. */
+  const noRecommendationNote = useMemo(() => {
+    const pending = [
+      learningScore === null ? "학습역량진단" : null,
+      callingScore === null ? "소명진단" : null,
+    ].filter(Boolean) as string[];
+    if (pending.length === 2) {
+      return "학습역량진단과 소명진단을 완료하면 점수에 맞는 센터를 추천합니다.";
+    }
+    if (pending.length === 1) {
+      return `${pending[0]}을 완료하면 더 정확하게 추천할 수 있습니다. 지금까지의 점수는 기준 아래가 아닙니다.`;
+    }
+    return "학습역량과 소명진단 모두 기준 이상입니다. 지금은 따로 추천할 센터가 없습니다.";
+  }, [learningScore, callingScore]);
 
   if (loading) {
     return <div className="flex min-h-screen items-center justify-center bg-ys-paper"><p className="text-ys-ink-soft">분석 중...</p></div>;
@@ -520,6 +565,11 @@ export default function CareerGuidePage() {
                 </div>
               );
             })}
+            {recommendedCenters.length === 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-sm text-ys-ink-soft">{noRecommendationNote}</p>
+              </div>
+            )}
           </div>
         </div>
 
