@@ -4,6 +4,7 @@ import { CheckCircle, ClipboardList } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentStudentId, supabase } from "@/lib/supabase";
 import Navigation from "@/components/Navigation";
+import { canEarnMileage } from "@/lib/extracurricular";
 
 type Survey = { id: number; title: string; description: string | null; org_type: string; org_name: string; start_date: string | null; end_date: string | null };
 type Question = { id: number; survey_id: number; question_text: string; question_type: string; options: any; question_order: number; is_required: boolean };
@@ -82,9 +83,11 @@ export default function SurveyPage() {
     });
     setSubmitting(false);
     if (error) { alert(error.message); return; }
-    // 마일리지 5점
-    const { data: existMile } = await supabase.from("mileage_records").select("id").eq("student_id", studentId).eq("reason", `설문 완료: ${selectedSurvey.title}`).maybeSingle();
-    if (!existMile) await supabase.from("mileage_records").insert({ student_id: studentId, points: 5, reason: `설문 완료: ${selectedSurvey.title}`, source_type: "manual" });
+    // 마일리지 5점. 내국인 학생에게만 준다 — 판정은 canEarnMileage 한 곳에서만 한다.
+    if (await canEarnMileage(studentId)) {
+      const { data: existMile } = await supabase.from("mileage_records").select("id").eq("student_id", studentId).eq("reason", `설문 완료: ${selectedSurvey.title}`).maybeSingle();
+      if (!existMile) await supabase.from("mileage_records").insert({ student_id: studentId, points: 5, reason: `설문 완료: ${selectedSurvey.title}`, source_type: "manual" });
+    }
     setCompletedIds((prev) => new Set([...prev, selectedSurvey.id]));
     setSubmitted(true);
   };

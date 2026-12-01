@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { supabase, waitForStudentId } from "@/lib/supabase";
+import { canEarnMileage } from "@/lib/extracurricular";
 
 type Question = {
   id: number;
@@ -146,8 +147,11 @@ export default function MajorDiagnosisPage() {
       competency_scores: scores,
     }).eq("id", session.id);
 
-    const { data: existMile } = await supabase.from("mileage_records").select("id").eq("student_id", studentId).eq("reason", "전공역량진단 완료").maybeSingle();
-    if (!existMile) await supabase.from("mileage_records").insert({ student_id: studentId, points: 5, reason: "전공역량진단 완료", source_type: "manual" });
+    // 마일리지는 내국인 학생에게만 준다. 판정은 canEarnMileage 한 곳에서만 한다.
+    if (await canEarnMileage(studentId)) {
+      const { data: existMile } = await supabase.from("mileage_records").select("id").eq("student_id", studentId).eq("reason", "전공역량진단 완료").maybeSingle();
+      if (!existMile) await supabase.from("mileage_records").insert({ student_id: studentId, points: 5, reason: "전공역량진단 완료", source_type: "manual" });
+    }
     setIsSubmitting(false);
     setIsSubmitted(true);
   };

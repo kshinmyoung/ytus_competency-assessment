@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getCurrentStudentId, supabase } from "@/lib/supabase";
 import Navigation from "@/components/Navigation";
 import { formatDateTimeKorea } from "@/lib/date";
+import { canEarnMileage } from "@/lib/extracurricular";
 
 type Reservation = {
   id: number;
@@ -115,8 +116,10 @@ export default function ReservationPage() {
       purpose: purpose.trim() || null,
     });
     if (error) { alert(error.message); setSubmitting(false); return; }
-    // 마일리지 5점 부여
-    await supabase.from("mileage_records").insert({ student_id: studentId, points: 5, reason: `센터 상담 예약: ${centerInfo.name}`, source_type: "center_reservation" });
+    // 마일리지 5점 부여. 내국인 학생에게만 준다 — 판정은 canEarnMileage 한 곳에서만 한다.
+    if (await canEarnMileage(studentId)) {
+      await supabase.from("mileage_records").insert({ student_id: studentId, points: 5, reason: `센터 상담 예약: ${centerInfo.name}`, source_type: "center_reservation" });
+    }
     setSubmitting(false);
     setSubmitted(true);
     setTimeSlot("");

@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getCurrentStudentId, supabase, waitForStudentId } from "@/lib/supabase";
 import CompetencyCompass from "@/components/CompetencyCompass";
 import { CORE_MAX, toSixAxes } from "@/lib/competencies";
+import { canEarnMileage } from "@/lib/extracurricular";
 
 const CATEGORIES = [
   { key: "spiritual", label: "영성역량" },
@@ -239,8 +240,11 @@ export default function CoreDiagnosisPage() {
     }
 
     // 마일리지 5점 (최초 1회만)
-    const { data: existMile } = await supabase.from("mileage_records").select("id").eq("student_id", studentId.trim()).eq("reason", "핵심역량진단 완료").maybeSingle();
-    if (!existMile) await supabase.from("mileage_records").insert({ student_id: studentId.trim(), points: 5, reason: "핵심역량진단 완료", source_type: "manual" });
+    // 마일리지는 내국인 학생에게만 준다. 판정은 canEarnMileage 한 곳에서만 한다.
+    if (await canEarnMileage(studentId.trim())) {
+      const { data: existMile } = await supabase.from("mileage_records").select("id").eq("student_id", studentId.trim()).eq("reason", "핵심역량진단 완료").maybeSingle();
+      if (!existMile) await supabase.from("mileage_records").insert({ student_id: studentId.trim(), points: 5, reason: "핵심역량진단 완료", source_type: "manual" });
+    }
     setResultScores(scoresArr);
     setIsSubmitted(true);
   };

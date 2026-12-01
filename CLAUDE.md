@@ -23,7 +23,9 @@
 ### 로직
 - 진도율을 클라이언트에서 계산하지 않는다. `lms_record_watch_batch` RPC만 사용한다.
 - 영상 `duration_sec` 은 Cloudflare API에서 조회한다. 수기 입력 금지.
-- 마일리지는 `student_type='domestic'` 인 경우에만 지급한다.
+- 마일리지는 `student_type='domestic'` 인 경우에만 지급한다. 유학생에게는 어떤 경로로도 지급하지 않는다.
+  - 판정은 `src/lib/extracurricular.ts` 의 `isMileageEligible` / `canEarnMileage` 만 쓴다. 지급 경로가 여럿인데(역량진단 4종 · 설문 · 센터 상담 예약 · 비교과 · 영상 이수) 각자 자기 자리에서 insert 하다가 비교과·영상만 유학생을 막고 나머지는 다 주고 있었다. 새 지급 경로도 여기를 거친다.
+  - DB 쪽 `lms_finalize_completion` 에도 같은 조건(`v_type = 'domestic' and v_role = 'student'`)이 들어 있다. 한쪽만 고치지 않는다.
 - 마일리지는 UPDATE/DELETE 하지 않는다. 취소는 음수 상계 레코드를 추가한다.
 - 이수 기준 변경 시 기존 `extracurricular_completions` 는 건드리지 않는다.
 

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getCurrentStudentId, supabase } from "@/lib/supabase";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { formatDateTimeKorea } from "@/lib/date";
+import { canEarnMileage } from "@/lib/extracurricular";
 import AdminLayout from "@/components/AdminLayout";
 
 const COUNSEL_CATEGORIES = ["일반", "학업", "진로", "심리", "신앙", "생활", "기타"];
@@ -183,9 +184,11 @@ export default function AdminReservationsPage() {
       alert(error.message.includes("duplicate") || error.message.includes("unique") ? "해당 시간대에 이미 예약이 있습니다. 다른 시간을 선택해주세요." : error.message);
       setAddSaving(false); return;
     } else {
-      // 마일리지 5점
+      // 마일리지 5점. 내국인 학생에게만 준다 — 판정은 canEarnMileage 한 곳에서만 한다.
       const cName = CENTERS.find((c) => c.key === centerType)?.name ?? "";
-      await supabase.from("mileage_records").insert({ student_id: addResForm.student_id, points: 5, reason: `센터 상담 예약: ${cName}`, source_type: "center_reservation" });
+      if (await canEarnMileage(addResForm.student_id)) {
+        await supabase.from("mileage_records").insert({ student_id: addResForm.student_id, points: 5, reason: `센터 상담 예약: ${cName}`, source_type: "center_reservation" });
+      }
       setShowAddReservation(false);
       setAddResForm({ student_id: "", reservation_date: "", time_slot: "", purpose: "" });
       setAddResSearch("");

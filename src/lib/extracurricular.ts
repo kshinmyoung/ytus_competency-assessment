@@ -70,15 +70,41 @@ export function resolveOrganizerGroup(organizer: string | null | undefined): Org
 }
 
 /**
+ * 마일리지 지급 대상 판정 — 학생 유형·역할만 본다.
+ *
+ * 지급 경로가 여럿인데(역량진단 4종 · 설문 · 센터 상담 예약 · 비교과 · 영상 이수)
+ * 각자 자기 자리에서 insert 하다가 규칙이 갈라졌다. 비교과·영상만 유학생을 막고
+ * 나머지는 전부 주고 있었다 — 그래서 유학생 18명이 진단으로 165점을 받았다.
+ * 판정은 이 함수 하나만 쓴다. 새 지급 경로를 만들 때도 여기를 거친다.
+ *
+ *  - 내국인(student_type='domestic')에게만 지급한다. 유학생은 지급하지 않는다.
+ *  - 'student' 역할에게만 지급한다. 교수·직원은 이수해도 지급하지 않는다.
+ */
+export function isMileageEligible(
+  studentType: string | null | undefined,
+  role: string | null | undefined,
+): boolean {
+  return (studentType ?? "domestic").trim() === "domestic"
+    && (role ?? "student").trim().toLowerCase() === "student";
+}
+
+/** 학번으로 지급 대상인지 확인한다. 학생 행을 못 찾으면 지급하지 않는다. */
+export async function canEarnMileage(studentId: string): Promise<boolean> {
+  const { data } = await supabase
+    .from("students").select("student_type, role").eq("student_id", studentId.trim()).maybeSingle();
+  if (!data) return false;
+  return isMileageEligible(data.student_type, data.role);
+}
+
+/**
  * 비교과 이수 마일리지 지급.
  *
  * 대면 비교과에서 마일리지를 주는 경로가 여러 군데라 규칙이 제각각이었다.
  * (신청만 해도 지급 / 유학생에게도 지급 / 10점 고정 / 아예 미지급)
- * 판정을 여기 하나로 모아 두 번 다시 갈라지지 않게 한다.
  *
  * 규칙은 영상 프로그램의 lms_finalize_completion 과 같다.
  *  - 완료 처리된 경우에만 지급한다 (신청·참여중은 지급하지 않는다)
- *  - 내국인 '학생' 에게만 지급한다 (교수·직원 제외)
+ *  - 지급 대상은 isMileageEligible 이 정한다
  *  - 점수는 프로그램에 설정된 completion_mileage 를 쓴다
  *  - 같은 프로그램에 두 번 지급하지 않는다
  *
@@ -96,11 +122,7 @@ export async function awardExtracurricularMileage(
   const points = program?.completion_mileage ?? 0;
   if (points <= 0) return false;
 
-  const { data: student } = await supabase
-    .from("students").select("student_type, role").eq("student_id", studentId).maybeSingle();
-  if ((student?.student_type ?? "domestic").trim() !== "domestic") return false;
-  // 마일리지는 학생 실적이다. 교수·직원은 이수해도 지급하지 않는다.
-  if ((student?.role ?? "student").trim().toLowerCase() !== "student") return false;
+  if (!(await canEarnMileage(studentId))) return false;
 
   const { data: existing } = await supabase
     .from("mileage_records").select("id")

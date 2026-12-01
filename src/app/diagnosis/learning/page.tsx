@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentStudentId, supabase } from "@/lib/supabase";
 import CompetencyCompass from "@/components/CompetencyCompass";
+import { canEarnMileage } from "@/lib/extracurricular";
 
 const CATEGORIES = [
   { key: "launch", label: "Launch (회복탄력성)", short: "Launch" },
@@ -223,8 +224,11 @@ export default function LearningDiagnosisPage() {
       await supabase.from("assessment_responses").upsert(rows, { onConflict: "student_id,question_id" }).select();
     }
 
-    const { data: existMile } = await supabase.from("mileage_records").select("id").eq("student_id", studentId.trim()).eq("reason", "학습역량진단 완료").maybeSingle();
-    if (!existMile) await supabase.from("mileage_records").insert({ student_id: studentId.trim(), points: 5, reason: "학습역량진단 완료", source_type: "manual" });
+    // 마일리지는 내국인 학생에게만 준다. 판정은 canEarnMileage 한 곳에서만 한다.
+    if (await canEarnMileage(studentId.trim())) {
+      const { data: existMile } = await supabase.from("mileage_records").select("id").eq("student_id", studentId.trim()).eq("reason", "학습역량진단 완료").maybeSingle();
+      if (!existMile) await supabase.from("mileage_records").insert({ student_id: studentId.trim(), points: 5, reason: "학습역량진단 완료", source_type: "manual" });
+    }
     setResultScores(scoresArr);
     setIsSubmitted(true);
   };
