@@ -8,6 +8,8 @@
 - `student_extracurricular.status` 는 `신청` / `완료` 만 사용한다. `참여중` 을 도입하지 않는다.
 - `students.role` 은 8개 값을 그대로 쓴다: student, professor, staff, admin, career_center, counseling_center, ctl, international_center. 새 role 을 만들지 않는다.
   - `international_center`(국제교류원)는 유학생 업무 부서라 나중에 추가했다. 유학생은 세 학과에 내국인과 섞여 있어 학과로는 가를 수 없고 `student_type` 으로 가른다.
+  - role 값은 DB 의 `students_role_check` CHECK 제약으로도 묶여 있다. 역할을 추가할 때 이 제약을 같이 고치지 않으면 등록이 `violates check constraint "students_role_check"` 로 거부된다. 코드·화면만 고치고 끝내지 않는다.
+  - 코드와 RLS 는 `department_head`(학과장)·`mentor_professor`(멘토교수)도 다루지만 CHECK 제약에는 없다. 그래서 두 역할은 지금 부여할 수 없다 — 쓰려면 제약부터 고쳐야 한다.
 
 ### 보안
 - `SUPABASE_SERVICE_ROLE_KEY`, `CLOUDFLARE_*` 는 Route Handler 안에서만 사용한다. `NEXT_PUBLIC_` 접두사 금지.
