@@ -16,7 +16,11 @@
 - `student_id` 는 항상 서버 세션에서 가져온다. 요청 body 값을 신뢰하지 않는다.
 - `video_progress` / `video_watch_batches` / `extracurricular_completions` 에 브라우저에서 직접 접근 금지. `/api/lms/*` 경유.
 - 센터 role(career_center, counseling_center, ctl)은 역량진단 결과와 학생 개인정보에 접근할 수 없다.
-  - 예외: `ctl` 은 역량진단 도구를 운영하는 부서라 진단 문항과 문항별 응답(`/admin/assessment`, `/admin/assessment/results`)까지 본다. 연락처는 내려보내지 않는다. 취창업·상담센터는 그대로 막는다.
+  - 예외: `ctl` 은 역량진단 도구를 운영하는 부서라 진단 문항과 문항별 응답(`/admin/assessment`, `/admin/assessment/results`)까지 본다. 연락처는 내려보내지 않는다.
+  - 예외: `career_center` 는 **소명진단만** 본다. 진로가이드가 소명 70점 미만 학생을 이 센터로 보내므로 그 근거까지 연다. RLS(`diagnosis_type = 'calling'`)·라우트(`calling_diagnosis` 외 403)·화면(선택지 하나) 세 겹으로 막혀 있다. 하나만 고치지 않는다.
+  - 상담센터는 그대로 막는다.
+- 설문은 센터마다 **자기 센터가 낸 것만** 응답을 보고 고친다(`public.app_center_org()` 가 역할을 `org_name` 으로 바꾼다). 관리자·직원은 전부. 설문·문항 자체를 읽는 정책은 학생이 응답해야 하므로 열려 있다 — 그래서 화면 목록은 `/admin/survey` 에서 따로 거른다.
+- `diagnosis_results` 는 본인 행 + 교직원만 읽는다. `professor` 를 정책에서 빼면 `/professor` 의 진단 현황이 조용히 빈다.
 - `international_center` 는 유학생 현황(`/admin/international`) 한 화면만 본다. 연락처는 내려보내지 않고, 역량진단은 응시 여부만 준다 — 점수와 답변은 주지 않는다. 자료는 `/api/admin/international` 가 service role 로 합쳐 준다. RLS 정책을 넓히지 않았으니 브라우저에서 직접 읽으려 하면 조용히 0건이 내려온다.
 - `assessment_responses` 의 RLS 는 '본인 또는 admin' 이다. admin 이 아닌 역할에게 보여 줄 때는 브라우저에서 직접 읽지 말고 `/api/admin/assessment/responses` 를 쓴다. 직접 읽으면 오류 없이 0건이 내려온다.
 - `students` 는 본인 행과 교직원 역할만 읽는다(`students_read_own` / `students_read_staff`). 학생 계정으로는 자기 행 하나만 보인다. 역할 조건은 `public.app_role()` 로 쓴다 — 정책 안에서 `students` 를 다시 조회하면 재귀가 돈다.

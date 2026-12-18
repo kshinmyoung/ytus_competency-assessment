@@ -2,7 +2,7 @@
 
 import { Download, Edit3, Eye, Filter, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase, waitForStudentId } from "@/lib/supabase";
 import { fetchAllRows } from "@/lib/fetch-all";
 import AdminLayout from "@/components/AdminLayout";
 
@@ -16,6 +16,20 @@ const ORG_TYPES = [
 ];
 const LIKERT = ["", "전혀 그렇지 않다", "그렇지 않다", "보통이다", "그렇다", "매우 그렇다"];
 
+/**
+ * 센터 역할은 자기 센터가 낸 설문만 본다. DB 의 app_center_org() 와 같은 짝이다.
+ *
+ * 진짜 차단은 RLS 가 한다(응답 열람·설문 수정·삭제). 다만 설문 문항 자체는 학생이
+ * 응답하려면 읽어야 해서 열려 있으므로, 화면에서 거르지 않으면 남의 센터 설문 제목이
+ * 목록에 그대로 뜬다 — 눌러도 응답이 0건이라 고장처럼 보인다.
+ * 관리자·직원은 여기 없으므로 전부 본다.
+ */
+const CENTER_ORG: Record<string, string> = {
+  ctl: "교수학습지원센터",
+  career_center: "취창업진로지원센터",
+  counseling_center: "학생생활상담센터",
+};
+
 /** 담당자가 찾는 말(객관식/주관식)로 먼저 적는다 */
 const QUESTION_TYPE_LABELS: Record<string, string> = {
   likert: "객관식 · 5점 척도",
@@ -26,6 +40,11 @@ const QUESTION_TYPE_LABELS: Record<string, string> = {
 export default function AdminSurveyPage() {
   const [surveys, setSurveys] = useState<Survey[]>([]);
   const [filterOrg, setFilterOrg] = useState("all");
+  /**
+   * 내 센터의 org_name. undefined 는 아직 역할을 못 읽은 상태다 — 그동안 목록을 비워 두어
+   * 센터 직원에게 남의 센터 설문이 한순간 보이지 않게 한다. null 은 관리자·직원(전부).
+   */
+  const [myCenterOrg, setMyCenterOrg] = useState<string | null | undefined>(undefined);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ title: "", description: "", org_type: "department", org_name: "교무처", start_date: "", end_date: "", is_active: true });
@@ -58,10 +77,32 @@ export default function AdminSurveyPage() {
   };
   useEffect(() => { load(); }, []);
 
+  // 내 역할을 읽어 센터면 그 센터 이름을 잡아 둔다
+  useEffect(() => {
+    (async () => {
+      const sid = await waitForStudentId();
+      if (!sid?.trim()) { setMyCenterOrg(null); return; }
+      const { data } = await supabase.from("students").select("role").eq("student_id", sid.trim()).maybeSingle();
+      setMyCenterOrg(CENTER_ORG[(data?.role ?? "").trim().toLowerCase()] ?? null);
+    })();
+  }, []);
+
+  /** 센터면 자기 센터 설문만. 역할을 읽기 전에는 아무것도 보여 주지 않는다. */
+  const visible = useMemo(() => {
+    if (myCenterOrg === undefined) return [];
+    if (myCenterOrg === null) return surveys;
+    return surveys.filter((s) => s.org_name === myCenterOrg);
+  }, [surveys, myCenterOrg]);
+
   const filtered = useMemo(() => {
-    if (filterOrg === "all") return surveys;
-    return surveys.filter((s) => s.org_name === filterOrg);
-  }, [surveys, filterOrg]);
+    if (filterOrg === "all") return visible;
+    return visible.filter((s) => s.org_name === filterOrg);
+  }, [visible, filterOrg]);
+
+  /** 새 설문의 기본값. 센터는 자기 센터로 고정한다 — 다른 이름으로 만들면 RLS 가 거절한다. */
+  const blankForm = () => (myCenterOrg
+    ? { title: "", description: "", org_type: "center", org_name: myCenterOrg, start_date: "", end_date: "", is_active: true }
+    : { title: "", description: "", org_type: "department", org_name: "교무처", start_date: "", end_date: "", is_active: true });
 
   // 설문 CRUD
   const handleSave = async (e: React.FormEvent) => {
@@ -173,20 +214,24 @@ export default function AdminSurveyPage() {
     <AdminLayout>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-lg font-bold text-ys-ink">설문조사 관리</h2>
-        <button type="button" onClick={() => { setEditingId(null); setForm({ title: "", description: "", org_type: "department", org_name: "교무처", start_date: "", end_date: "", is_active: true }); setShowForm(true); }}
+        <button type="button" onClick={() => { setEditingId(null); setForm(blankForm()); setShowForm(true); }}
           className="flex items-center gap-1.5 rounded-lg bg-ys-blue px-4 py-2 text-sm font-medium text-white hover:bg-ys-blue/90">
           <Plus className="h-4 w-4" /> 설문 추가
         </button>
       </div>
 
-      {/* 필터 */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Filter className="h-4 w-4 text-ys-ink-soft/70" />
-        <button type="button" onClick={() => setFilterOrg("all")} className={`rounded-full px-3 py-1 text-xs ${filterOrg === "all" ? "bg-slate-800 text-white" : "border border-slate-300 bg-white text-ys-ink-soft"}`}>전체</button>
-        {ORG_TYPES.flatMap((g) => g.orgs).map((name) => (
-          <button key={name} type="button" onClick={() => setFilterOrg(name)} className={`rounded-full px-3 py-1 text-xs ${filterOrg === name ? "bg-slate-800 text-white" : "border border-slate-300 bg-white text-ys-ink-soft"}`}>{name}</button>
-        ))}
-      </div>
+      {/* 필터 — 센터는 자기 센터 하나뿐이라 고를 게 없다. 센터 이름만 적어 둔다 */}
+      {myCenterOrg ? (
+        <p className="mb-4 text-xs text-ys-ink-soft">{myCenterOrg}에서 낸 설문만 표시합니다.</p>
+      ) : (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Filter className="h-4 w-4 text-ys-ink-soft/70" />
+          <button type="button" onClick={() => setFilterOrg("all")} className={`rounded-full px-3 py-1 text-xs ${filterOrg === "all" ? "bg-slate-800 text-white" : "border border-slate-300 bg-white text-ys-ink-soft"}`}>전체</button>
+          {ORG_TYPES.flatMap((g) => g.orgs).map((name) => (
+            <button key={name} type="button" onClick={() => setFilterOrg(name)} className={`rounded-full px-3 py-1 text-xs ${filterOrg === name ? "bg-slate-800 text-white" : "border border-slate-300 bg-white text-ys-ink-soft"}`}>{name}</button>
+          ))}
+        </div>
+      )}
 
       {/* 설문 목록 */}
       <div className="space-y-3">
@@ -225,13 +270,13 @@ export default function AdminSurveyPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-sm font-medium text-ys-ink">소속 구분</label>
-                  <select value={form.org_type} onChange={(e) => { setForm({ ...form, org_type: e.target.value, org_name: ORG_TYPES.find((g) => g.type === e.target.value)?.orgs[0] ?? "" }); }} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                  <select value={form.org_type} disabled={!!myCenterOrg} onChange={(e) => { setForm({ ...form, org_type: e.target.value, org_name: ORG_TYPES.find((g) => g.type === e.target.value)?.orgs[0] ?? "" }); }} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-ys-ink-soft">
                     <option value="department">부처</option><option value="center">센터</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-ys-ink">소속</label>
-                  <select value={form.org_name} onChange={(e) => setForm({ ...form, org_name: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                  <select value={form.org_name} disabled={!!myCenterOrg} onChange={(e) => setForm({ ...form, org_name: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-ys-ink-soft">
                     {(ORG_TYPES.find((g) => g.type === form.org_type)?.orgs ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
                   </select>
                 </div>
