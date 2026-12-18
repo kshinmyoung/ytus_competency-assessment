@@ -67,6 +67,17 @@ const CTL_TABS = [
 ];
 
 /**
+ * 취창업진로지원센터는 소명진단만 본다.
+ * 진로가이드가 소명 70점 미만 학생을 이 센터로 보내므로, 보낸 근거까지는 봐야 한다.
+ * 나머지 진단(핵심·학습·전공·사후)은 라우트와 RLS 양쪽에서 막는다.
+ */
+const CAREER_TABS = [
+  ...CENTER_TABS.slice(0, 3),
+  { label: "소명진단 결과", href: "/admin/assessment/results", icon: FileBarChart },
+  ...CENTER_TABS.slice(3),
+];
+
+/**
  * 국제교류원은 유학생 업무 부서다. 유학생 현황 한 화면만 본다.
  * 유학생은 세 학과에 내국인과 섞여 있어 학과 단위로는 가를 수 없다 — student_type 으로 가른다.
  */
@@ -108,6 +119,12 @@ const CTL_SCOPE = {
   allows: (pathname: string) => CTL_TABS.some((t) => isUnder(pathname, t.href)),
 };
 
+// 취창업은 센터 화면에 소명진단 결과 한 장을 더한다
+const CAREER_SCOPE = {
+  fallback: "/admin/reservations",
+  allows: (pathname: string) => CAREER_TABS.some((t) => isUnder(pathname, t.href)),
+};
+
 // 국제교류원은 유학생 현황 밖으로 나가지 않는다
 const INTL_SCOPE = {
   fallback: "/admin/international",
@@ -123,7 +140,7 @@ const RESTRICTED_SCOPES: Record<string, { fallback: string; allows: (pathname: s
   professor: PROFESSOR_SCOPE,
   department_head: PROFESSOR_SCOPE,
   ctl: CTL_SCOPE,
-  career_center: CENTER_SCOPE,
+  career_center: CAREER_SCOPE,
   counseling_center: CENTER_SCOPE,
   international_center: INTL_SCOPE,
 };
@@ -204,7 +221,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           ? CTL_TABS
           : userRole === "international_center"
             ? INTL_TABS
-            : CENTER_TABS;
+            : userRole === "career_center"
+              ? CAREER_TABS
+              : CENTER_TABS;
 
   const handleLogout = async () => {
     await supabase.auth.signOut();

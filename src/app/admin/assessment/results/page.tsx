@@ -13,7 +13,7 @@
 
 import { Download, Filter, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase, waitForStudentId } from "@/lib/supabase";
 import AdminLayout from "@/components/AdminLayout";
 import { formatDateTimeKorea } from "@/lib/date";
 
@@ -74,6 +74,8 @@ export default function AdminAssessmentResultsPage() {
   const [nameMap, setNameMap] = useState<Record<string, string>>({});
   const [deptMap, setDeptMap] = useState<Record<string, string>>({});
   const [filterType, setFilterType] = useState("all");
+  /** 취창업진로지원센터는 소명진단만 본다. 화면 문구와 선택지를 그에 맞춘다. */
+  const [myRole, setMyRole] = useState("");
 
   const authHeaders = async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -83,12 +85,29 @@ export default function AdminAssessmentResultsPage() {
   // 진단 목록과 역량별 결과는 누구나 읽을 수 있는 표에서 바로 가져온다
   useEffect(() => {
     (async () => {
+      const sid = await waitForStudentId();
+      const { data: me } = sid
+        ? await supabase.from("students").select("role").eq("student_id", sid.trim()).maybeSingle()
+        : { data: null };
+      const role = (me?.role ?? "").trim().toLowerCase();
+
       const [typeRes, diagRes, deptRes] = await Promise.all([
         supabase.from("diagnosis_types").select("key, label, sort_order").eq("is_active", true).order("sort_order"),
         supabase.from("diagnosis_results").select("*").order("created_at", { ascending: false }),
         supabase.from("departments").select("id, name"),
       ]);
-      const types = (typeRes.data ?? []) as DiagType[];
+      /**
+       * 취창업진로지원센터는 소명진단만 볼 수 있다. 선택지에 다른 진단을 남겨 두면
+       * 골랐을 때 라우트가 403 을 주므로, 목록에서 아예 뺀다.
+       * 진짜 차단은 /api/admin/assessment/responses 와 RLS 가 한다.
+       */
+      const all = (typeRes.data ?? []) as DiagType[];
+      const types = role === "career_center"
+        ? all.filter((t) => t.key === "calling_diagnosis")
+        : all;
+      setMyRole(role);
+      // 선택지가 소명진단 하나뿐이면 기본값도 그것이어야 한다 ('전체' 로 두면 빈 값이 걸린다)
+      if (role === "career_center") setFilterType("calling");
       const results = (diagRes.data ?? []) as DiagResult[];
 
       /**
@@ -554,12 +573,19 @@ export default function AdminAssessmentResultsPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <Filter className="h-4 w-4 text-ys-ink-soft/70" />
+            {/* 취창업은 소명진단 행만 내려오므로 다른 선택지를 두면 빈 표만 보인다 */}
             <select value={filterType} onChange={(e) => setFilterType(e.target.value)}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-              <option value="all">전체</option>
-              <option value="core">핵심역량</option>
-              <option value="learning">학습역량</option>
-              <option value="calling">소명진단</option>
+              {myRole === "career_center" ? (
+                <option value="calling">소명진단</option>
+              ) : (
+                <>
+                  <option value="all">전체</option>
+                  <option value="core">핵심역량</option>
+                  <option value="learning">학습역량</option>
+                  <option value="calling">소명진단</option>
+                </>
+              )}
             </select>
             <input type="text" placeholder="학번 또는 이름..." value={searchText}
               onChange={(e) => setSearchText(e.target.value)}

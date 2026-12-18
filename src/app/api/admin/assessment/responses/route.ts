@@ -18,11 +18,20 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * 진단 응답을 받아 갈 수 있는 역할.
- * 센터 역할은 원래 역량진단 결과를 보지 않지만(설계서 3장), CTL 은 학습자 역량진단의
- * 운영 부서라 예외로 둔다. 취창업·상담센터는 그대로 막아 둔다.
+ * 진단 응답을 받아 갈 수 있는 역할과, 역할마다 열어 둔 진단.
+ *
+ * 센터 역할은 원래 역량진단 결과를 보지 않지만(설계서 3장) 두 가지 예외가 있다.
+ *   ctl           — 학습자 역량진단의 운영 부서라 전부 본다
+ *   career_center — 진로가이드가 소명 70점 미만 학생을 이 센터로 보내므로 소명진단만 본다
+ * 상담센터·국제교류원·직원은 그대로 막아 둔다.
+ *
+ * null 은 '모든 진단'. 배열이면 그 key 만 허용한다.
  */
-const ALLOWED_ROLES = ["admin", "ctl"];
+const ALLOWED_TYPES: Record<string, string[] | null> = {
+  admin: null,
+  ctl: null,
+  career_center: ["calling_diagnosis"],
+};
 
 /** PostgREST 는 한 번에 1000행까지만 준다. 핵심역량진단 응답이 이미 1,450건이다. */
 const PAGE = 1000;
@@ -34,7 +43,9 @@ function getAdminClient() {
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 }
 
-async function assertAllowed(request: Request): Promise<{ admin: SupabaseClient; role: string } | NextResponse> {
+async function assertAllowed(
+  request: Request,
+): Promise<{ admin: SupabaseClient; role: string; allowedTypes: string[] | null } | NextResponse> {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (!token) return NextResponse.json({ error: "인증이 필요합니다." }, { status: 401 });
 
@@ -50,10 +61,10 @@ async function assertAllowed(request: Request): Promise<{ admin: SupabaseClient;
   const admin = getAdminClient();
   const { data: row } = await admin.from("students").select("role").eq("student_id", studentId).maybeSingle();
   const role = (row?.role ?? "").trim().toLowerCase();
-  if (!ALLOWED_ROLES.includes(role)) {
+  if (!(role in ALLOWED_TYPES)) {
     return NextResponse.json({ error: "진단 응답을 볼 수 있는 권한이 없습니다." }, { status: 403 });
   }
-  return { admin, role };
+  return { admin, role, allowedTypes: ALLOWED_TYPES[role] };
 }
 
 async function fetchAll<T>(
@@ -81,11 +92,15 @@ export async function GET(request: Request) {
   try {
     const gate = await assertAllowed(request);
     if (gate instanceof NextResponse) return gate;
-    const { admin } = gate;
+    const { admin, allowedTypes } = gate;
 
     const typeKey = (new URL(request.url).searchParams.get("type") ?? "").trim();
     if (!typeKey) {
       return NextResponse.json({ error: "type 파라미터가 필요합니다." }, { status: 400 });
+    }
+    // 역할마다 열어 둔 진단이 다르다. 화면이 안 보여 줘도 주소로는 부를 수 있으니 여기서 막는다.
+    if (allowedTypes && !allowedTypes.includes(typeKey)) {
+      return NextResponse.json({ error: "이 진단의 응답을 볼 수 있는 권한이 없습니다." }, { status: 403 });
     }
 
     const { data: type } = await admin
